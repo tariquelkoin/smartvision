@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/
+deploy/import/
+*.mp4
+zones_*.jpg
+.pytest_cache/

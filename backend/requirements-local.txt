@@ -1,0 +1,4 @@
+# Ubuntu desktop / development: includes the OpenCV build with windows (zone editor) and test tools
+-r requirements.txt
+opencv-python>=4.8
+pytest>=8

@@ -1,0 +1,56 @@
+# docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+name: smartvision
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sv}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-smartvision}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sv} -d ${POSTGRES_DB:-smartvision}"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    environment: &app_env
+      SV_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sv}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-smartvision}
+      SV_API_KEY: ${SV_API_KEY:?set SV_API_KEY in .env}
+      SV_LOG_LEVEL: ${SV_LOG_LEVEL:-INFO}
+      SV_DEFAULT_ORG_NAME: ${SV_DEFAULT_ORG_NAME:-Sunny Tyre Centre}
+      SV_DEFAULT_SITE_NAME: ${SV_DEFAULT_SITE_NAME:-Lucknow}
+    # database migrations run before the API starts
+    command: sh -c "alembic upgrade head && uvicorn app.api.main:create_app --factory --host 0.0.0.0 --port 8000"
+    volumes:
+      - svdata:/data
+      - ${SV_IMPORT_HOST_DIR:-./import}:/data/import:ro
+    ports: ["${SV_API_PORT:-8000}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    environment: *app_env
+    command: python -m app.workers.main
+    volumes:
+      - svdata:/data
+      - ${SV_IMPORT_HOST_DIR:-./import}:/data/import:ro
+    depends_on:
+      api: { condition: service_healthy }   # migrations done
+    deploy:
+      replicas: ${SV_WORKERS:-1}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  svdata:
